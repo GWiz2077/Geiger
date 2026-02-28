@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CD V-700 Sound Simulator (Pulse-Accurate Style)</title>
+  <style>
+    :root { font-family: system-ui, Segoe UI, Roboto, Arial; }
+    body { margin: 0; background:#0b0f14; color:#e6edf3; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 18px; }
+    .grid { display:grid; grid-template-columns: 1.25fr 0.75fr; gap: 14px; }
+    .card { background:#111823; border:1px solid #233044; border-radius: 14px; padding: 14px; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+    h1 { margin: 0 0 10px; font-size: 18px; font-weight: 650; letter-spacing:.2px; }
+    .row { display:flex; gap: 10px; align-items:center; flex-wrap: wrap; }
+    .big { font-size: 44px; font-weight: 800; letter-spacing: .5px; }
+    .sub { opacity: .85; }
+    .pill { display:inline-flex; align-items:center; gap:8px; padding: 6px 10px; border-radius:999px; border:1px solid #2a3a52; background:#0e1520; }
+    .led {
+      width: 12px; height: 12px; border-radius: 999px;
+      background:#1f2b3d; border:1px solid #2a3a52;
+      box-shadow: 0 0 0 rgba(255,255,255,0);
+    }
+    .led.on { background:#ffcf5a; box-shadow: 0 0 14px rgba(255,207,90,.65); }
+    label { font-size: 12px; opacity:.9; }
+    input[type="range"] { width: 100%; }
+    input[type="number"] { width: 120px; background:#0e1520; border:1px solid #2a3a52; color:#e6edf3; border-radius:10px; padding:8px 10px; }
+    button {
+      background:#0e1520; color:#e6edf3; border:1px solid #2a3a52;
+      border-radius: 12px; padding: 10px 12px; cursor:pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    canvas { width: 100%; height: 130px; background:#0b111a; border:1px solid #223047; border-radius: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .small { font-size: 12px; opacity:.85; line-height: 1.35; }
+    .sep { height: 1px; background:#223047; margin: 12px 0; opacity:.9; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="grid">
+      <div class="card">
+        <h1>CD V-700 Sound Simulator — “Old Counter” Audio Character</h1>
+
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <div class="big mono" id="cpm">—</div>
+            <div class="sub mono">CPM (counts per minute)</div>
+          </div>
+          <div>
+            <div class="big mono" style="font-size:30px" id="usvh">—</div>
+            <div class="sub mono">µSv/h (very rough)</div>
+          </div>
+          <div class="pill">
+            <div class="led" id="led"></div>
+            <span class="mono" id="lastClick">no pulses yet</span>
+          </div>
+        </div>
+
+        <div style="margin-top: 12px;">
+          <canvas id="graph" width="900" height="220"></canvas>
+          <div class="small" style="margin-top:8px;">
+            Audio is generated as <span class="mono">random GM-like impulses</span> (Poisson timing) with analog-ish shaping:
+            AC coupling, band emphasis, soft saturation, and safety limiting. No “tone oscillator.”
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h1>Controls</h1>
+
+        <div style="margin: 10px 0 14px;">
+          <label class="mono">Background rate (CPM)</label>
+          <div class="row">
+            <input type="range" min="0" max="300" value="18" id="bgRange" />
+            <input type="number" min="0" max="1000000" value="18" id="bgNum" />
+          </div>
+        </div>
+
+        <div style="margin: 10px 0 14px;">
+          <label class="mono">Hotspot boost (extra CPM)</label>
+          <div class="row">
+            <input type="range" min="0" max="30000" value="0" id="hotRange" />
+            <input type="number" min="0" max="1000000" value="0" id="hotNum" />
+          </div>
+          <div class="small">
+            For “old counter” audio testing, try: <span class="mono">100–500 CPM</span> (clicky),
+            <span class="mono">2k–10k CPM</span> (scratchy rattle).
+          </div>
+        </div>
+
+        <div class="sep"></div>
+
+        <div style="margin: 10px 0 12px;">
+          <label class="mono">Audio</label>
+          <div class="row">
+            <button id="toggleAudio">Enable audio</button>
+            <button id="reset">Reset</button>
+          </div>
+          <div class="small">Browsers require a user click/tap before sound can play.</div>
+        </div>
+
+        <div style="margin: 10px 0 14px;">
+          <label class="mono">Safe volume (recommended)</label>
+          <div class="row">
+            <input type="range" min="0" max="100" value="35" id="volRange" />
+            <span class="mono" id="volLabel">35%</span>
+          </div>
+          <div class="small">This is a master level + limiter target. Keep it low with headphones.</div>
+        </div>
+
+        <div style="margin: 10px 0 14px;">
+          <label class="mono">CDV “scratch” character (Dry → Scratchy)</label>
+          <div class="row">
+            <input type="range" min="0" max="100" value="55" id="scratchRange" />
+            <span class="mono" id="scratchLabel">55%</span>
+          </div>
+          <div class="small">
+            Higher = more gritty transient + more mid emphasis, but still kept from getting piercing.
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px; border-radius:12px; margin-top: 10px;">
+          <div class="small">
+            <div class="mono" style="font-weight:700; margin-bottom:6px;">Reality check</div>
+            A real CD V-700’s exact sound depends on its audio coupling network, headset, and unit condition.
+            This aims for “indistinguishable vibe,” but different units vary.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ----------------------------
+  // Simulation parameters
+  // ----------------------------
+  let bgCPM = 18;
+  let hotspotCPM = 0;
+
+  // Rolling 60s window for CPM
+  let pulseTimes = []; // ms timestamps (performance.now())
+
+  // History graph
+  const histLen = 120;
+  let cpmHistory = Array(histLen).fill(0);
+
+  // ----------------------------
+  // UI
+  // ----------------------------
+  const cpmEl = document.getElementById('cpm');
+  const usvhEl = document.getElementById('usvh');
+  const ledEl = document.getElementById('led');
+  const lastClickEl = document.getElementById('lastClick');
+
+  const bgRange = document.getElementById('bgRange');
+  const bgNum = document.getElementById('bgNum');
+  const hotRange = document.getElementById('hotRange');
+  const hotNum = document.getElementById('hotNum');
+
+  const volRange = document.getElementById('volRange');
+  const volLabel = document.getElementById('volLabel');
+
+  const scratchRange = document.getElementById('scratchRange');
+  const scratchLabel = document.getElementById('scratchLabel');
+
+  const graph = document.getElementById('graph');
+  const g = graph.getContext('2d');
+
+  const toggleAudioBtn = document.getElementById('toggleAudio');
+  const resetBtn = document.getElementById('reset');
+
+  // Placeholder conversion
+  const CPM_PER_USVH = 175;
+
+  // ----------------------------
+  // Audio engine (CDV-ish)
+  // ----------------------------
+  let audioEnabled = false;
+  let ac = null;
+
+  // Nodes:
+  // tick source -> hp (AC coupling feel) -> band emphasis -> saturator -> limiter -> master -> destination
+  let master = null;
+  let limiter = null;
+  let preEmph = null;
+  let hp = null;
+  let sat = null;
+  let satGain = null;
+
+  // Character params
+  let masterLevel = 0.35;     // 0..1
+  let scratch = 0.55;         // 0..1
+
+  function ensureAudio() {
+    if (ac) return;
+
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Master gain
+    master = ac.createGain();
+    master.gain.value = masterLevel;
+
+    // Limiter-ish dynamics (keeps it from being painful at high CPM)
+    // Compressor acts as a safety limiter; tuned to catch spikes but not squash everything.
+    limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -18; // dB
+    limiter.knee.value = 18;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.08;
+
+    // Highpass (AC coupling vibe: remove low thud)
+    hp = ac.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 650; // old headset-ish
+    hp.Q.value = 0.7;
+
+    // Band emphasis (mid focus, like small speaker/headset)
+    preEmph = ac.createBiquadFilter();
+    preEmph.type = "bandpass";
+    preEmph.frequency.value = 2200;
+    preEmph.Q.value = 2.2;
+
+    // Soft saturation via waveshaper
+    sat = ac.createWaveShaper();
+    sat.oversample = "4x";
+    sat.curve = makeSoftClipCurve(0.85);
+
+    // Gain into saturator (controls scratch/grit)
+    satGain = ac.createGain();
+    satGain.gain.value = 1.0;
+
+    // Wire: hp -> preEmph -> satGain -> sat -> limiter -> master -> destination
+    hp.connect(preEmph);
+    preEmph.connect(satGain);
+    satGain.connect(sat);
+    sat.connect(limiter);
+    limiter.connect(master);
+    master.connect(ac.destination);
+
+    applyCharacter();
+  }
+
+  function makeSoftClipCurve(amount) {
+    // amount ~0.5..1.2
+    const n = 2048;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      // tanh soft clip
+      curve[i] = Math.tanh(x * (2.2 * amount));
+    }
+    return curve;
+  }
+
+  function applyCharacter() {
+    if (!ac) return;
+
+    // Master volume (user safe volume slider)
+    master.gain.setTargetAtTime(masterLevel, ac.currentTime, 0.02);
+
+    // Scratch character: changes band emphasis & saturation drive & a tiny extra "edge"
+    // Keep it non-painful by not boosting too high.
+    const bpFreq = 1900 + scratch * 700;       // 1900..2600
+    const bpQ    = 1.6  + scratch * 2.2;       // 1.6..3.8
+    preEmph.frequency.setTargetAtTime(bpFreq, ac.currentTime, 0.03);
+    preEmph.Q.setTargetAtTime(bpQ, ac.currentTime, 0.03);
+
+    // Saturation drive: 0.85..1.55
+    const drive = 0.85 + scratch * 0.70;
+    sat.curve = makeSoftClipCurve(drive);
+
+    // Pre-sat gain: 0.9..1.8
+    satGain.gain.setTargetAtTime(0.9 + scratch * 0.9, ac.currentTime, 0.03);
+
+    // Highpass stays mostly fixed; slight shift with scratch
+    hp.frequency.setTargetAtTime(550 + scratch * 250, ac.currentTime, 0.03);
+  }
+
+  // Create a single impulse-like tick:
+  // - VERY short noise burst (sub-ms feel)
+  // - Envelope has a sharp attack and rapid decay (counter-ish)
+  // - Routed through hp->band->sat->limiter chain
+  function cdvTick(atTime = null) {
+    if (!audioEnabled) return;
+    ensureAudio();
+
+    const t0 = atTime ?? ac.currentTime;
+
+    // Very short buffer: 1.3ms (keeps it clicky; avoids long overlap smear)
+    const dur = 0.0013; // seconds
+    const n = Math.max(1, Math.floor(ac.sampleRate * dur));
+    const buf = ac.createBuffer(1, n, ac.sampleRate);
+    const data = buf.getChannelData(0);
+
+    // "Scratchy impulse": mostly noise, but shaped to be spiky.
+    // More scratch => harsher distribution (more spikes), less scratch => smoother.
+    for (let i = 0; i < n; i++) {
+      const u = Math.random() * 2 - 1; // -1..1
+      // exponent: higher scratch -> more peaky
+      const exp = 1.2 + scratch * 2.0;
+      const shaped = Math.sign(u) * Math.pow(Math.abs(u), exp);
+      data[i] = shaped;
+    }
+
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+
+    // Envelope (gain) for the tick itself; overall loudness held safe by limiter/master.
+    const tickGain = ac.createGain();
+    tickGain.gain.setValueAtTime(0.0001, t0);
+    tickGain.gain.exponentialRampToValueAtTime(0.9, t0 + 0.00015);
+    tickGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.0012);
+
+    // Route into the "AC-coupled" chain (hp is the entry point)
+    src.connect(tickGain).connect(hp);
+
+    src.start(t0);
+    src.stop(t0 + dur + 0.002);
+  }
+
+  toggleAudioBtn.addEventListener('click', async () => {
+    audioEnabled = !audioEnabled;
+    toggleAudioBtn.textContent = audioEnabled ? 'Disable audio' : 'Enable audio';
+
+    if (audioEnabled) {
+      ensureAudio();
+      if (ac.state === 'suspended') await ac.resume();
+      cdvTick(ac.currentTime + 0.01); // test tick
+    }
+  });
+
+  // ----------------------------
+  // Controls
+  // ----------------------------
+  function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+
+  function setBg(v) {
+    bgCPM = clamp(Math.round(Number(v) || 0), 0, 1000000);
+    bgRange.value = clamp(bgCPM, Number(bgRange.min), Number(bgRange.max));
+    bgNum.value = bgCPM;
+  }
+
+  function setHot(v) {
+    hotspotCPM = clamp(Math.round(Number(v) || 0), 0, 1000000);
+    hotRange.value = clamp(hotspotCPM, Number(hotRange.min), Number(hotRange.max));
+    hotNum.value = hotspotCPM;
+  }
+
+  function setVolumePercent(p) {
+    const pct = clamp(Math.round(Number(p) || 0), 0, 100);
+    volRange.value = pct;
+    volLabel.textContent = pct + "%";
+    // Map percent to 0..0.9 (keep headroom)
+    masterLevel = (pct / 100) * 0.9;
+    applyCharacter();
+  }
+
+  function setScratchPercent(p) {
+    const pct = clamp(Math.round(Number(p) || 0), 0, 100);
+    scratchRange.value = pct;
+    scratchLabel.textContent = pct + "%";
+    scratch = pct / 100;
+    applyCharacter();
+  }
+
+  bgRange.addEventListener('input', e => setBg(e.target.value));
+  bgNum.addEventListener('input', e => setBg(e.target.value));
+  hotRange.addEventListener('input', e => setHot(e.target.value));
+  hotNum.addEventListener('input', e => setHot(e.target.value));
+
+  volRange.addEventListener('input', e => setVolumePercent(e.target.value));
+  scratchRange.addEventListener('input', e => setScratchPercent(e.target.value));
+
+  resetBtn.addEventListener('click', () => {
+    pulseTimes = [];
+    cpmHistory = Array(histLen).fill(0);
+    render();
+  });
+
+  // Initialize sliders
+  setBg(18);
+  setHot(0);
+  setVolumePercent(35);
+  setScratchPercent(55);
+
+  // ----------------------------
+  // Pulse timing: Poisson process
+  // ----------------------------
+  function nextIntervalMs(cps) {
+    if (cps <= 0) return Infinity;
+    const u = Math.random();
+    const dt = -Math.log(1 - u) / cps; // seconds
+    return dt * 1000;
+  }
+
+  let nextPulseAt = performance.now() + 500;
+
+  function scheduleNextPulse(now) {
+    const cps = (bgCPM + hotspotCPM) / 60;
+    nextPulseAt = now + nextIntervalMs(cps);
+  }
+
+  const MAX_PULSES_PER_FRAME = 500;
+
+  function recordPulse(tPerfNow) {
+    pulseTimes.push(tPerfNow);
+
+    // trim to last 60s
+    const cutoff = tPerfNow - 60000;
+    while (pulseTimes.length && pulseTimes[0] < cutoff) pulseTimes.shift();
+
+    // UI blink
+    ledEl.classList.add('on');
+    setTimeout(() => ledEl.classList.remove('on'), 45);
+    lastClickEl.textContent = 'pulse @ ' + new Date().toLocaleTimeString();
+
+    // Audio tick: schedule slightly ahead to reduce jitter
+    if (audioEnabled) {
+      ensureAudio();
+      const when = ac.currentTime + 0.006; // small lookahead
+      cdvTick(when);
+    }
+  }
+
+  function computeCPM(nowPerf) {
+    const cutoff = nowPerf - 60000;
+    while (pulseTimes.length && pulseTimes[0] < cutoff) pulseTimes.shift();
+    return pulseTimes.length;
+  }
+
+  // ----------------------------
+  // Graph
+  // ----------------------------
+  function drawGraph() {
+    const w = graph.width, h = graph.height;
+    g.clearRect(0, 0, w, h);
+
+    g.fillStyle = '#0b111a';
+    g.fillRect(0, 0, w, h);
+
+    g.strokeStyle = '#1f2b3d';
+    g.lineWidth = 1;
+    for (let i = 0; i <= 10; i++) {
+      const y = (h * i) / 10;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    }
+
+    const maxVal = Math.max(10, ...cpmHistory);
+    const pad = 12;
+
+    g.strokeStyle = '#e6edf3';
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let i = 0; i < cpmHistory.length; i++) {
+      const x = pad + (i * (w - pad * 2)) / (cpmHistory.length - 1);
+      const y = h - pad - (cpmHistory[i] * (h - pad * 2)) / maxVal;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+
+    g.fillStyle = '#e6edf3';
+    g.font = '14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    g.fillText('CPM history (last ~2 min)', 14, 22);
+    g.globalAlpha = 0.85;
+    g.fillText('max ' + Math.round(maxVal), 14, h - 10);
+    g.globalAlpha = 1;
+  }
+
+  function render() {
+    const now = performance.now();
+    const cpm = computeCPM(now);
+
+    cpmEl.textContent = String(cpm).padStart(2, '0');
+
+    const usvh = cpm / CPM_PER_USVH;
+    usvhEl.textContent = usvh.toFixed(usvh < 1 ? 2 : 1);
+
+    drawGraph();
+  }
+
+  // Sample CPM once per second for history
+  setInterval(() => {
+    const now = performance.now();
+    cpmHistory.shift();
+    cpmHistory.push(computeCPM(now));
+    render();
+  }, 1000);
+
+  // Main loop
+  function tick() {
+    const now = performance.now();
+
+    let count = 0;
+    while (now >= nextPulseAt && count < MAX_PULSES_PER_FRAME) {
+      recordPulse(now);
+      scheduleNextPulse(now);
+      count++;
+    }
+
+    // keep UI responsive if absurd rates
+    if (count >= MAX_PULSES_PER_FRAME) {
+      nextPulseAt = now + 1;
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  scheduleNextPulse(performance.now());
+  render();
+  tick();
+})();
+</script>
+</body>
+</html>
